@@ -1,0 +1,119 @@
+/** Кімнати для гри вдвох: віддає саму гру за посиланням і передає накази від одного до другого. Нічого не зберігає. */
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "game");
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".mp3": "audio/mpeg" };
+const ABC = "abcdefghjkmnpqrstuvwxyz23456789";
+const MAX_ROOMS = 400;
+const LIFE = 30 * 60e3;
+/** Код → два місця. Місце тримає ключ, тож зі зв'язку можна випасти й вернутись. */
+const rooms = new Map();
+const name = () => Array.from({ length: 7 }, () => ABC[randomInt(ABC.length)]).join("");
+const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, "http://x");
+  let p;
+  try {
+    p = decodeURIComponent(url.pathname);
+  } catch {
+    return res.writeHead(400).end();
+  }
+  if (p === "/health") return res.writeHead(200, { "access-control-allow-origin": "*" }).end("ok");
+  if (p.startsWith("/r/")) {
+    // Запрошення: та сама сторінка, але файли від кореня й картка для Telegram
+    const host = `https://${String(req.headers.host ?? "").replace(/[^a-z0-9.:-]/gi, "")}`;
+    const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8").replace(/<meta property="og:[^>]*>\s*/g, "").replace("<head>", `<head><base href="/"><meta property="og:title" content="Гайда грати в «Князівство»!"><meta property="og:description" content="Друг кличе тебе в партію. Відкрий і тисни «Грати»."><meta property="og:image" content="${host}/og.jpg">`);
+    return res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store", "referrer-policy": "no-referrer" }).end(html);
+  }
+  if (p === "/") p = "/index.html";
+  const f = path.normalize(path.join(ROOT, p));
+  if (!f.startsWith(ROOT + path.sep)) return res.writeHead(403).end();
+  fs.stat(f, (err, st) => {
+    if (err || !st.isFile()) return res.writeHead(404).end();
+    const gz = fs.existsSync(`${f}.gz`) && /\bgzip\b/.test(req.headers["accept-encoding"] ?? "");
+    const head = { "content-type": TYPES[path.extname(f)] ?? "application/octet-stream", "cache-control": p.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
+    if (gz) head["content-encoding"] = "gzip";
+    head["content-length"] = gz ? fs.statSync(`${f}.gz`).size : st.size;
+    res.writeHead(200, head);
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(gz ? `${f}.gz` : f).on("error", () => res.destroy()).pipe(res);
+  });
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+server.on("upgrade", (req, sock, head) => {
+  if (new URL(req.url, "http://x").pathname !== "/ws") return sock.destroy();
+  wss.handleUpgrade(req, sock, head, (ws) => wss.emit("connection", ws, req));
+});
+const say = (ws, m) => ws?.readyState === 1 && ws.send(JSON.stringify(m));
+wss.on("connection", (ws, req) => {
+  const q = new URL(req.url, "http://x").searchParams;
+  const key = String(q.get("key") ?? "").slice(0, 80);
+  let code = String(q.get("room") ?? "").toLowerCase();
+  const no = (why) => {
+    say(ws, { e: "no", why });
+    ws.close();
+  };
+  if (key.length < 16) return no("bad");
+  if (!code) {
+    if (rooms.size >= MAX_ROOMS) return no("busy");
+    do code = name(); while (rooms.has(code));
+    rooms.set(code, { seats: [{ key: hash(key), ws: null }, null], at: Date.now() });
+  }
+  const room = rooms.get(code);
+  if (!room) return no("gone");
+  let i = room.seats.findIndex((s) => s?.key === hash(key));
+  if (i < 0) {
+    if (room.seats[1]) return no("full");
+    room.seats[1] = { key: hash(key), ws: null };
+    i = 1;
+  }
+  const seat = room.seats[i];
+  seat.ws?.close();
+  seat.ws = ws;
+  room.at = Date.now();
+  const other = () => room.seats[1 - i]?.ws;
+  say(ws, { e: "in", room: code, seat: i });
+  if (other()?.readyState === 1) {
+    say(ws, { e: "here" });
+    say(other(), { e: "here" });
+  }
+  let budget = 400;
+  const refill = setInterval(() => (budget = Math.min(400, budget + 120)), 1000);
+  ws.alive = true;
+  ws.on("pong", () => (ws.alive = true));
+  ws.on("message", (data, bin) => {
+    if (bin) return;
+    if ((budget -= 1) < 0) return ws.close(1008, "rate");
+    room.at = Date.now();
+    const o = other();
+    if (o?.readyState === 1 && o.bufferedAmount < 8e6) o.send(data.toString());
+  });
+  ws.on("error", () => {});
+  ws.on("close", () => {
+    clearInterval(refill);
+    if (seat.ws !== ws) return;
+    seat.ws = null;
+    say(other(), { e: "away" });
+  });
+});
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.alive) ws.terminate();
+    else {
+      ws.alive = false;
+      ws.ping();
+    }
+  }
+  for (const [c, r] of rooms) if (Date.now() - r.at > LIFE) {
+    for (const s of r.seats) s?.ws?.close();
+    rooms.delete(c);
+  }
+}, 20e3);
+server.listen(process.env.PORT ?? 8787, () => console.log("готово", server.address().port));
