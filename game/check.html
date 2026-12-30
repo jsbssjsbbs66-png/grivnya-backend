@@ -1,0 +1,10 @@
+<!doctype html><html lang="uk"><meta charset="utf-8"><title>Перевірка зв'язку</title><body style="font:18px system-ui;background:#1a130b;color:#ffe9b4;padding:24px"><h1>Перевірка зв'язку</h1><pre id="o" style="white-space:pre-wrap"></pre><script>
+const o=document.getElementById("o"),say=t=>o.textContent+=t+"\n",U=location.origin.replace(/^http/,"ws")+"/ws?key=",K=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+const open=(q,on)=>{const w=new WebSocket(U+q);w.onmessage=e=>on(JSON.parse(e.data),w);w.onerror=()=>say("ПОМИЛКА з'єднання");return w};
+const ka=K(),kb=K();let room,got=0,t0,sum=0,cut=false;
+const guest=(d,w)=>{if(d.n)w.send(JSON.stringify({a:d.n}))};
+const host=(d,w)=>{if(d.e==="in"&&!room){room=d.room;say("Кімната створена: "+room.length+" знаків");open(kb+"&room="+room,guest)}
+ else if(d.e==="here"){say(cut?"Повернення після обриву: так":"Друг зайшов: так");t0=performance.now();w.send(JSON.stringify({n:1,m:{}}))}
+ else if(d.a){sum+=performance.now()-t0;if(++got%20)return t0=performance.now(),w.send(JSON.stringify({n:got+1,m:{}}));say("Наказ туди й назад: "+Math.round(sum/20)+" мс");sum=0;if(!cut){cut=true;w.close();setTimeout(()=>open(ka+"&room="+room,host),400)}else{open(K()+"&room="+room,d=>{if(d.why)say("Третього не пустило: "+(d.why==="full"?"так":d.why));say("УСЕ ПРАЦЮЄ")})}}};
+open(ka,host);
+</script></body></html>
