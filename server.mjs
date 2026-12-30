@@ -15,11 +15,11 @@ const LIFE = 30 * 60e3;
 const PER_ROOM = 260e6;
 const PER_RUN = 1200e6;
 let spent = 0;
-const OPEN = new Set(["/og.jpg", "/favicon.svg", "/robots.txt"]);
+const OPEN = new Set(["/og.jpg", "/favicon.svg", "/robots.txt", "/.well-known/assetlinks.json"]);
 const page = (res, code, t) => res.writeHead(code, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(`<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Князівство</title><body style="margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;font:20px Georgia,serif;background:#1a130b;color:#ffe9b4;padding:24px"><h1>Князівство</h1><p>${t}</p></body></html>`);
 /** Код → два місця. Місце тримає ключ, тож зі зв'язку можна випасти й вернутись. */
 const rooms = new Map();
-const name = () => Array.from({ length: 7 }, () => ABC[randomInt(ABC.length)]).join("");
+const name = () => Array.from({ length: 5 }, () => ABC[randomInt(ABC.length)]).join("");
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 
 const server = http.createServer((req, res) => {
@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8").replace(/<meta property="og:[^>]*>\s*/g, "").replace("<head>", `<head><base href="/"><meta property="og:title" content="Гайда грати в «Князівство»!"><meta property="og:description" content="Друг кличе тебе в партію. Відкрий і тисни «Грати»."><meta property="og:image" content="${host}/og.jpg">`);
     return res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store", "referrer-policy": "no-referrer", "set-cookie": `room=${code}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${req.headers["x-forwarded-proto"]?.startsWith("https") ? "; Secure" : ""}` }).end(html);
   }
-  const room = rooms.get(/(?:^|;\s*)room=([a-z0-9]{7})/.exec(req.headers.cookie ?? "")?.[1]);
+  const room = rooms.get(/(?:^|;\s*)room=([a-z0-9]{5,7})/.exec(req.headers.cookie ?? "")?.[1]);
   if (!OPEN.has(p) && (!room || room.bytes > PER_ROOM || spent > PER_RUN)) return p === "/" || p === "/index.html" ? page(res, 200, "Щоб грати вдвох, відкрий посилання від друга.") : res.writeHead(403).end();
   if (p === "/") p = "/index.html";
   const f = path.normalize(path.join(ROOT, p));
