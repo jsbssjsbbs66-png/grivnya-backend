@@ -4,7 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "game");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".mp3": "audio/mpeg" };
@@ -117,3 +117,47 @@ setInterval(() => {
   }
 }, 20e3);
 server.listen(process.env.PORT ?? 8787, () => console.log("готово", server.address().port));
+
+/** Після запуску сервер сам грає сам із собою через свою публічну адресу: у журналі видно, чи справді працюють посилання */
+function selfTest(base) {
+  const t0 = Date.now();
+  const got = [];
+  const open = (q, on) => {
+    const w = new WebSocket(`${base.replace(/^http/, "ws")}/ws?key=${q}`);
+    all.push(w);
+    w.on("message", (d) => on(JSON.parse(d.toString()), w));
+    w.on("error", (e) => done(`помилка: ${e.message}`));
+    return w;
+  };
+  const all = [];
+  let over = false;
+  const done = (why) => {
+    if (over) return;
+    over = true;
+    clearTimeout(stop);
+    console.log(`самоперевірка: ${why}; ${got.join(", ")}; ${Date.now() - t0} мс`);
+    for (const w of all) w.terminate();
+  };
+  const stop = setTimeout(() => done("час вийшов"), 20e3);
+  const a = randomBytes(16).toString("hex"), b = randomBytes(16).toString("hex");
+  let back = false, sent = 0;
+  const host = (room) => (d, w) => {
+    if (d.e === "in" && !room) {
+      room = d.room;
+      got.push("кімната є");
+      fetch(`${base}/r/${room}`).then(async (r) => got.push(`сторінка гри ${r.status} ${(await r.text()).includes("Князівство")}`)).catch(() => got.push("сторінка гри НІ")).then(() => open(`${b}&room=${room}`, (m, g) => m.n && g.send(JSON.stringify({ a: m.n }))));
+    } else if (d.e === "here") {
+      got.push(back ? "повернувся після обриву" : "друг зайшов");
+      sent = Date.now();
+      w.send('{"n":1}');
+    } else if (d.a) {
+      got.push(`наказ туди й назад ${Date.now() - sent} мс`);
+      if (back) return open(`${randomBytes(16).toString("hex")}&room=${room}`, (m) => m.why && (got.push(`третій: ${m.why}`), done("УСЕ ПРАЦЮЄ")));
+      back = true;
+      w.close();
+      setTimeout(() => open(`${a}&room=${room}`, host(room)), 300);
+    }
+  };
+  open(a, host(""));
+}
+if (process.env.RENDER_EXTERNAL_URL) setTimeout(() => selfTest(process.env.RENDER_EXTERNAL_URL), 60e3).unref();
