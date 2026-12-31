@@ -19,7 +19,7 @@ let spent = 0;
 const OWNER = "541ffbef9ae79a3d195398f401904629262f2b4237b164e2c3aa07c793754f69";
 const owner = (k) => Boolean(k) && hash(k) === OWNER;
 const OPEN = new Set(["/og.jpg", "/favicon.svg", "/robots.txt", "/.well-known/assetlinks.json"]);
-const page = (res, code, t) => res.writeHead(code, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(`<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Князівство</title><body style="margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;font:20px Georgia,serif;background:#1a130b;color:#ffe9b4;padding:24px"><h1>Князівство</h1><p>${t}</p></body></html>`);
+const page = (res, code, t) => res.writeHead(code, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(`<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Князівство</title><body style="margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;font:20px Georgia,serif;background:#0a1b22;color:#ffe9b4;padding:24px"><h1>Князівство</h1><p>${t}</p></body></html>`);
 /** Код → два місця. Місце тримає ключ, тож зі зв'язку можна випасти й вернутись. */
 const rooms = new Map();
 const name = () => Array.from({ length: 5 }, () => ABC[randomInt(ABC.length)]).join("");
